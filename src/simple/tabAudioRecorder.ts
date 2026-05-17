@@ -37,7 +37,8 @@ export class TabAudioRecorder {
             echoCancellation: false,
             noiseSuppression: false,
             autoGainControl: false,
-            suppressLocalAudioPlayback: false,
+            // Avoid routing tab audio to speakers (reduces mic/speaker bleed on same machine)
+            suppressLocalAudioPlayback: true,
           },
           preferCurrentTab: true,
           systemAudio: 'include',

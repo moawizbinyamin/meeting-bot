@@ -121,8 +121,8 @@ export default {
   })() as 'both' | 'audio' | 'video',
   /** Output audio format (used when saving audio) */
   audioFormat: (process.env.AUDIO_FORMAT === 'mp3' ? 'mp3' : 'wav') as 'wav' | 'mp3',
-  /** Use the machine's real microphone in Meet (not Chrome's fake test tone) */
-  useRealMicrophone: process.env.USE_REAL_MICROPHONE !== 'false',
+  /** If true, bot unmutes mic in Meet. Default false — listen-only bot, no bot audio in meeting */
+  useRealMicrophone: process.env.USE_REAL_MICROPHONE === 'true',
   /** Disable camera in Meet; uses a static fake video feed if assets/fake-camera.y4m exists */
   disableCamera: process.env.DISABLE_CAMERA !== 'false',
 };

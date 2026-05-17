@@ -8,28 +8,23 @@ export interface AudioCaptureHandle {
 }
 
 /**
- * Capture what you hear in the meeting (tab/remote audio).
- * Tab capture first — best for full meeting mix; element capture as fallback.
+ * Capture other participants' speech from the Meet tab (not the bot's microphone).
+ * 1. Meet media elements — remote WebRTC audio
+ * 2. Tab capture — full tab playback mix (fallback)
  */
 export async function startMeetingAudioCapture(
   page: Page,
   tempWebmPath: string,
   logger: Logger
 ): Promise<AudioCaptureHandle> {
-  try {
-    const tabRecorder = new TabAudioRecorder(page, tempWebmPath, logger);
-    await tabRecorder.start();
-    return { stop: () => tabRecorder.stop() };
-  } catch (tabErr) {
-    logger.warn('Tab audio capture failed, trying Meet element audio', { tabErr });
-  }
-
   const elementRecorder = new MeetElementAudioRecorder(page, tempWebmPath, logger);
   if (await elementRecorder.start()) {
+    logger.info('Recording remote participant audio from Meet media elements');
     return { stop: () => elementRecorder.stop() };
   }
 
-  throw new Error(
-    'Could not capture meeting audio. Use HEADLESS=false and allow tab audio when Chrome asks.'
-  );
+  logger.info('Element audio unavailable, using tab playback capture');
+  const tabRecorder = new TabAudioRecorder(page, tempWebmPath, logger);
+  await tabRecorder.start();
+  return { stop: () => tabRecorder.stop() };
 }

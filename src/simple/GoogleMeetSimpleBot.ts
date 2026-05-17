@@ -185,7 +185,7 @@ export class GoogleMeetSimpleBot {
         result.audioPath = await this.finalizeAudioRecording(tempWebmPath, audioPath);
       } else if (this.recordAudio()) {
         this.logger.warn(
-          'No meeting audio captured — use HEADLESS=false; mic stays off to avoid beeping'
+          'No participant audio captured — use HEADLESS=false and allow tab audio when Chrome asks'
         );
       }
 

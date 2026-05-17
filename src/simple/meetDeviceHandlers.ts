@@ -103,6 +103,16 @@ export async function mutePreJoinDevices(page: Page, logger: Logger): Promise<vo
   }
 }
 
+/** Microphone off only — keeps camera state unchanged */
+export async function mutePreJoinMicrophoneOnly(page: Page, logger: Logger): Promise<void> {
+  try {
+    const toggled = await clickDeviceButton(page, ['Turn off microphone', 'Mute microphone']);
+    if (toggled > 0) logger.info('Device handler: turned off pre-join microphone');
+  } catch {
+    // ignore
+  }
+}
+
 /** Camera off only — keeps microphone available */
 export async function disablePreJoinCamera(page: Page, logger: Logger): Promise<void> {
   try {
@@ -189,11 +199,26 @@ export type MeetDeviceOptions = {
   disableCamera: boolean;
 };
 
+/** Listen-only bot: mic off, optional fake/disabled camera, no audio sent to the meeting */
+export async function configureListenOnlyBot(
+  page: Page,
+  logger: Logger,
+  options: MeetDeviceOptions
+): Promise<void> {
+  await clickContinueWithoutDevices(page, logger);
+  await mutePreJoinMicrophoneOnly(page, logger);
+  if (options.disableCamera) {
+    await disablePreJoinCamera(page, logger);
+    await disableCameraInCall(page, logger);
+  }
+  await muteMicrophoneInCall(page, logger);
+}
+
 /** Run device handlers (never throws) */
 export async function handleMeetDeviceIssues(
   page: Page,
   logger: Logger,
-  options: MeetDeviceOptions = { useRealMicrophone: true, disableCamera: true }
+  options: MeetDeviceOptions = { useRealMicrophone: false, disableCamera: true }
 ): Promise<void> {
   try {
     if (options.useRealMicrophone) {
@@ -203,9 +228,7 @@ export async function handleMeetDeviceIssues(
         await disableCameraInCall(page, logger);
       }
     } else {
-      await clickContinueWithoutDevices(page, logger);
-      await mutePreJoinDevices(page, logger);
-      await muteMicrophoneInCall(page, logger);
+      await configureListenOnlyBot(page, logger, options);
     }
 
     await dismissDeviceNotifications(page, logger);
