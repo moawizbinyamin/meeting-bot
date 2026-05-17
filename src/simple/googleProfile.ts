@@ -4,7 +4,7 @@ import type { Browser, Page } from 'puppeteer';
 import puppeteer from 'puppeteer-extra';
 import StealthPlugin from 'puppeteer-extra-plugin-stealth';
 import config from '../config';
-import { FAKE_MEDIA_DEVICE_ARGS } from './meetDeviceHandlers';
+import { FAKE_UI_MEDIA_ARGS } from './meetDeviceHandlers';
 
 const stealth = StealthPlugin();
 stealth.enabledEvasions.delete('iframe.contentWindow');
@@ -14,6 +14,25 @@ puppeteer.use(stealth);
 export function getGoogleProfileDir(): string {
   const dir = config.googleProfileDir;
   return path.isAbsolute(dir) ? dir : path.join(process.cwd(), dir);
+}
+
+function getFakeCameraVideoPath(): string | undefined {
+  const fakeVideo = path.join(process.cwd(), 'assets', 'fake-camera.y4m');
+  return fs.existsSync(fakeVideo) ? fakeVideo : undefined;
+}
+
+function buildChromeMediaArgs(): string[] {
+  const args = [...FAKE_UI_MEDIA_ARGS];
+
+  // Real mic: never use --use-fake-device-for-media-stream (causes beeping test tone)
+  if (config.disableCamera) {
+    const fakeVideo = getFakeCameraVideoPath();
+    if (fakeVideo) {
+      args.push(`--use-file-for-fake-video-capture=${fakeVideo}`);
+    }
+  }
+
+  return args;
 }
 
 async function launchBrowser(options: {
@@ -34,7 +53,7 @@ async function launchBrowser(options: {
       '--disable-blink-features=AutomationControlled',
       '--disable-infobars',
       '--window-size=1280,720',
-      ...FAKE_MEDIA_DEVICE_ARGS,
+      ...buildChromeMediaArgs(),
     ],
     ignoreDefaultArgs: ['--enable-automation'],
     defaultViewport: { width: 1280, height: 720 },

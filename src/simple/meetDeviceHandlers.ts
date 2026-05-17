@@ -52,6 +52,22 @@ async function clickByTexts(page: Page, texts: string[], logger: Logger): Promis
   return false;
 }
 
+async function clickDeviceButton(page: Page, labels: string[]): Promise<number> {
+  return page.evaluate((buttonLabels) => {
+    let count = 0;
+    for (const label of buttonLabels) {
+      const btn = Array.from(document.querySelectorAll('button, [role="button"]')).find(
+        (b) => b.getAttribute('aria-label')?.toLowerCase() === label.toLowerCase()
+      );
+      if (btn && (btn as HTMLElement).offsetParent !== null) {
+        (btn as HTMLElement).click();
+        count++;
+      }
+    }
+    return count;
+  }, labels);
+}
+
 /** Click "Continue without microphone and camera" on the pre-join screen */
 export async function clickContinueWithoutDevices(page: Page, logger: Logger): Promise<void> {
   await clickByTexts(page, [
@@ -84,6 +100,30 @@ export async function mutePreJoinDevices(page: Page, logger: Logger): Promise<vo
     }
   } catch (err) {
     logger.info('Device handler: pre-join mute skipped', { err });
+  }
+}
+
+/** Camera off only — keeps microphone available */
+export async function disablePreJoinCamera(page: Page, logger: Logger): Promise<void> {
+  try {
+    const toggled = await clickDeviceButton(page, ['Turn off camera']);
+    if (toggled > 0) logger.info('Device handler: turned off pre-join camera');
+  } catch {
+    // ignore
+  }
+}
+
+/** Turn on mic if it is off on pre-join or in-call */
+export async function ensureMicrophoneOn(page: Page, logger: Logger): Promise<void> {
+  try {
+    const toggled = await clickDeviceButton(page, [
+      'Turn on microphone',
+      'Unmute microphone',
+      'Turn on mic',
+    ]);
+    if (toggled > 0) logger.info('Device handler: enabled microphone');
+  } catch {
+    // ignore
   }
 }
 
@@ -124,11 +164,50 @@ export async function dismissDeviceNotifications(page: Page, logger: Logger): Pr
   }
 }
 
-/** Run all device-exception handlers (never throws) */
-export async function handleMeetDeviceIssues(page: Page, logger: Logger): Promise<void> {
+/** Mute microphone inside the call */
+export async function muteMicrophoneInCall(page: Page, logger: Logger): Promise<void> {
   try {
-    await clickContinueWithoutDevices(page, logger);
-    await mutePreJoinDevices(page, logger);
+    const muted = await clickDeviceButton(page, ['Turn off microphone', 'Mute microphone']);
+    if (muted > 0) logger.info('Device handler: muted microphone in call');
+  } catch {
+    // ignore
+  }
+}
+
+/** Turn off camera in the call */
+export async function disableCameraInCall(page: Page, logger: Logger): Promise<void> {
+  try {
+    const off = await clickDeviceButton(page, ['Turn off camera']);
+    if (off > 0) logger.info('Device handler: turned off camera in call');
+  } catch {
+    // ignore
+  }
+}
+
+export type MeetDeviceOptions = {
+  useRealMicrophone: boolean;
+  disableCamera: boolean;
+};
+
+/** Run device handlers (never throws) */
+export async function handleMeetDeviceIssues(
+  page: Page,
+  logger: Logger,
+  options: MeetDeviceOptions = { useRealMicrophone: true, disableCamera: true }
+): Promise<void> {
+  try {
+    if (options.useRealMicrophone) {
+      await ensureMicrophoneOn(page, logger);
+      if (options.disableCamera) {
+        await disablePreJoinCamera(page, logger);
+        await disableCameraInCall(page, logger);
+      }
+    } else {
+      await clickContinueWithoutDevices(page, logger);
+      await mutePreJoinDevices(page, logger);
+      await muteMicrophoneInCall(page, logger);
+    }
+
     await dismissDeviceNotifications(page, logger);
     await clickByTexts(page, ['Got it', 'Dismiss', 'OK', 'Join anyway'], logger);
   } catch (err) {
@@ -140,12 +219,13 @@ export async function handleMeetDeviceIssues(page: Page, logger: Logger): Promis
 export function startDeviceWatchdog(
   page: Page,
   logger: Logger,
+  options?: MeetDeviceOptions,
   intervalMs = 8000
 ): { stop: () => void } {
   let stopped = false;
   const id = setInterval(() => {
     if (stopped) return;
-    handleMeetDeviceIssues(page, logger).catch(() => undefined);
+    handleMeetDeviceIssues(page, logger, options).catch(() => undefined);
   }, intervalMs);
   return {
     stop: () => {
@@ -155,8 +235,14 @@ export function startDeviceWatchdog(
   };
 }
 
-/** Puppeteer args so Meet does not block on missing physical mic/camera */
+/** Auto-accept permission prompts without a physical device picker */
+export const FAKE_UI_MEDIA_ARGS = ['--use-fake-ui-for-media-stream'];
+
+/** Fake mic/camera — causes a test beep on audio capture; only use for video-only mode */
+export const FAKE_DEVICE_MEDIA_ARGS = ['--use-fake-device-for-media-stream'];
+
+/** @deprecated use FAKE_UI_MEDIA_ARGS + conditional FAKE_DEVICE_MEDIA_ARGS */
 export const FAKE_MEDIA_DEVICE_ARGS = [
-  '--use-fake-ui-for-media-stream',
-  '--use-fake-device-for-media-stream',
+  ...FAKE_UI_MEDIA_ARGS,
+  ...FAKE_DEVICE_MEDIA_ARGS,
 ];

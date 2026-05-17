@@ -11,6 +11,8 @@
     "build": "tsc",
     "lint": "eslint \"*/**/*.{js,ts}\" --quiet --fix",
     "google:login": "ts-node src/scripts/google-login.ts",
+    "extract:temp": "ts-node src/scripts/extract-audio-from-temp.ts",
+    "setup:assets": "ffmpeg -y -f lavfi -i color=c=black:s=320x240:d=0.04 -r 5 -pix_fmt yuv420p assets/fake-camera.y4m",
     "update:check": "npm outdated",
     "update": "npm update",
     "update:install": "npm install"

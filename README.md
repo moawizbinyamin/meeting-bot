@@ -53,6 +53,12 @@ PORT=3000
 | `GOOGLE_GUEST_MODE` | Join as guest with a display name (`true`) or use a saved Google login (`false`) |
 | `UPLOADER_TYPE=local` | Save recordings under `LOCAL_RECORDINGS_DIR` |
 | `SKIP_BACKEND_STATUS` | Do not call external ScreenApp APIs |
+| `RECORDING_MODE` | `both` (default) — save `.mp4` + `.wav`/`.mp3`; or `audio` / `video` only |
+| `AUDIO_FORMAT` | `wav` or `mp3` for the audio file |
+| `USE_REAL_MICROPHONE` | `true` — your PC mic in Meet (not Chrome's fake beep) |
+| `DISABLE_CAMERA` | `true` — camera off; uses `assets/fake-camera.y4m` if present (`npm run setup:assets`) |
+
+**Recording:** screen video + **tab meeting audio** (what you hear). Your real mic is for speaking in Meet only. Requires [ffmpeg](https://ffmpeg.org/download.html) and `HEADLESS=false`. When Chrome asks to share, pick **this tab** and enable **tab audio**.
 
 ### 3. Google sign-in (optional)
 
@@ -108,8 +114,21 @@ curl -X POST http://localhost:3000/google/join \
 Recordings are saved to:
 
 ```text
-recordings/<userId>/Google Meet - <name> - <timestamp>.mp4
+# both mode (default) — three files per meeting
+recordings/<userId>/Google Meet - <name> - <timestamp>.mp4          # video only
+recordings/<userId>/Google Meet - <name> - <timestamp>.wav          # meeting audio
+recordings/<userId>/Google Meet - <name> - <timestamp>-with-audio.mp4 # video + audio
+
+# Use the -with-audio.mp4 file to watch with sound. Keep HEADLESS=false.
 ```
+
+Install ffmpeg on Windows (example with winget):
+
+```bash
+winget install Gyan.FFmpeg
+```
+
+Then restart your terminal so `ffmpeg` is on PATH.
 
 ---
 
@@ -245,6 +264,8 @@ Copy `.env.example` for all options. Common settings:
 | `JOIN_WAIT_TIME_MINUTES` | `10` | Lobby / admit wait timeout |
 | `CHROME_PATH` | (auto) | Path to Chrome executable if not on PATH |
 | `LOCAL_RECORDINGS_DIR` | `./recordings` | Output folder for local uploads |
+| `RECORDING_MODE` | `both` | `both`, `audio`, or `video` |
+| `AUDIO_FORMAT` | `wav` | `wav` or `mp3` for the audio file |
 
 ---
 
@@ -258,6 +279,9 @@ Copy `.env.example` for all options. Common settings:
 | Empty recording file | Ensure filenames are sanitized (Windows `:` in timestamps); use latest code |
 | Bot stuck at lobby | Increase `JOIN_WAIT_TIME_MINUTES`; admit the bot in Meet |
 | `HEADLESS` has no effect | Restart server; set `HEADLESS=false` to debug visually |
+| Audio export fails | Install ffmpeg and ensure `ffmpeg -version` works in a new terminal |
+| Want video instead | Set `RECORDING_MODE=video` in `.env` and restart |
+| Stuck `.tmp.mp4` after meeting ended | Run `npm run extract:temp` — bot now stops when the meeting ends |
 
 ---
 

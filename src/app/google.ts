@@ -86,8 +86,8 @@ const joinGoogleMeet = async (req: Request, res: Response) => {
     // Try to add the job to the store
     const jobResult = await globalJobStore.addJob(async () => {
       if (config.simpleBot) {
-        const savedPath = await new GoogleMeetSimpleBot(logger).run({ url, name, userId, teamId });
-        logger.info('Simple bot finished', { savedPath, userId, teamId, botId });
+        const saved = await new GoogleMeetSimpleBot(logger).run({ url, name, userId, teamId });
+        logger.info('Simple bot finished', { ...saved, userId, teamId, botId });
         return;
       }
 

@@ -77,6 +77,9 @@ export async function clickJoinMeeting(page: Page, logger: Logger): Promise<bool
   return false;
 }
 
+const GUEST_NAME_READY_MS = 3000;
+const GUEST_NAME_TYPE_MS = 3000;
+
 export async function tryFillGuestName(
   page: Page,
   name: string,
@@ -90,8 +93,10 @@ export async function tryFillGuestName(
     try {
       await page.waitForSelector(sel, { visible: true, timeout: 8000 });
       await page.click(sel, { clickCount: 3 });
-      await page.type(sel, name, { delay: 30 });
-      logger.info('Filled guest name', { selector: sel });
+      await sleep(GUEST_NAME_READY_MS);
+      const charDelay = Math.max(80, Math.floor(GUEST_NAME_TYPE_MS / Math.max(name.length, 1)));
+      await page.type(sel, name, { delay: charDelay });
+      logger.info('Filled guest name', { selector: sel, charDelayMs: charDelay });
       return;
     } catch {
       await handleMeetDeviceIssues(page, logger);
@@ -116,4 +121,63 @@ export async function waitUntilInMeeting(
     await sleep(3000);
   }
   throw new Error('Timed out waiting to be admitted — admit the bot in Google Meet');
+}
+
+/** Poll until the call ends, host ends the meeting, or max duration is reached */
+export async function waitUntilMeetingEnds(
+  page: Page,
+  logger: Logger,
+  maxMs: number
+): Promise<'ended' | 'max_duration'> {
+  const deadline = Date.now() + maxMs;
+  let absentLeaveButtonChecks = 0;
+  const absentChecksRequired = 2;
+
+  while (Date.now() < deadline) {
+    if (page.isClosed()) {
+      logger.info('Browser closed — treating meeting as ended');
+      return 'ended';
+    }
+
+    const state = await page
+      .evaluate(() => {
+        const body = document.body?.innerText?.toLowerCase() ?? '';
+        const leaveBtn = document.querySelector('button[aria-label="Leave call"]');
+        const inCall =
+          !!leaveBtn && (leaveBtn as HTMLElement).offsetParent !== null;
+        const endedPhrases = [
+          'you left the meeting',
+          "you've been removed from the meeting",
+          'the meeting has ended',
+          'return to home screen',
+          'meeting ended',
+          'no one else is here',
+          'you are no longer in the meeting',
+        ];
+        const endedByText = endedPhrases.some((p) => body.includes(p));
+        const onMeet = window.location.href.includes('meet.google.com');
+        return { inCall, endedByText, onMeet };
+      })
+      .catch(() => ({ inCall: false, endedByText: true, onMeet: false }));
+
+    if (state.endedByText || !state.onMeet) {
+      logger.info('Meeting ended (message or left Meet URL)');
+      return 'ended';
+    }
+
+    if (!state.inCall) {
+      absentLeaveButtonChecks += 1;
+      if (absentLeaveButtonChecks >= absentChecksRequired) {
+        logger.info('Leave call button gone — meeting ended');
+        return 'ended';
+      }
+    } else {
+      absentLeaveButtonChecks = 0;
+    }
+
+    await sleep(3000);
+  }
+
+  logger.info('Max recording duration reached');
+  return 'max_duration';
 }
