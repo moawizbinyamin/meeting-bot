@@ -1,7 +1,67 @@
-node_modules
-dist
-*.log
-.DS_Store
-.git
+# Dependencies and build (installed inside image)
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Git and CI
+.git/
+.github/
 .gitignore
-.vscode
+.gitattributes
+
+# Local dev artifacts (not needed in image)
+recordings/
+.puppeteer-profile/
+debug-videos/
+dist/_tempvideo/
+assets/screenshots/
+assets/videos/
+/data/
+
+# Environment (inject at runtime, never bake in)
+.env
+.env.*
+!.env.example
+
+# Secrets
+gcp-key/
+*.pem
+*.key
+
+# Playwright / test output
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+coverage/
+.nyc_output/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# OS and IDE
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+.cursor/
+
+# Documentation (not required for build)
+README.md
+CONTRIBUTING.md
+LICENSE
+
+# Compose file (not copied into image)
+docker-compose.yml
+
+# Media fixtures
+*.y4m
+*.wav
+
+# Misc
+__pycache__/
+.venv/
+.env.native

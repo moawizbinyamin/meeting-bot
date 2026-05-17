@@ -1,6 +1,7 @@
 import { AxiosError } from 'axios';
 import { GoogleMeetBot } from '../bots/GoogleMeetBot';
-import { IUploader } from '../middleware/disk-uploader';
+import { GoogleMeetSimpleBot } from '../simple/GoogleMeetSimpleBot';
+import config from '../config';
 import express, { Request, Response } from 'express';
 import { createCorrelationId, loggerFactory } from '../util/logger';
 import DiskUploader from '../middleware/disk-uploader';
@@ -10,6 +11,37 @@ import { MeetingJoinParams } from './common';
 import { globalJobStore } from '../lib/globalJobStore';
 
 const router = express.Router();
+
+async function runPlaywrightGoogleBot(params: {
+  logger: ReturnType<typeof loggerFactory>;
+  correlationId: string;
+  url: string;
+  name: string;
+  bearerToken: string;
+  teamId: string;
+  timezone: string;
+  userId: string;
+  eventId?: string;
+  botId?: string;
+}) {
+  const { logger, correlationId, url, name, bearerToken, teamId, timezone, userId, eventId, botId } = params;
+  const entityId = botId ?? eventId;
+  const tempFileId = encodeFileNameSafebase64(`${userId}${entityId}0`);
+  const uploader = await DiskUploader.initialize(
+    bearerToken,
+    teamId,
+    timezone,
+    userId,
+    botId ?? '',
+    getRecordingNamePrefix('google'),
+    tempFileId,
+    logger,
+    url,
+  );
+  await new GoogleMeetBot(logger, correlationId).join({
+    url, name, bearerToken, teamId, timezone, userId, eventId, botId, uploader,
+  });
+}
 
 const joinGoogleMeet = async (req: Request, res: Response) => {
   const {
@@ -23,11 +55,19 @@ const joinGoogleMeet = async (req: Request, res: Response) => {
     botId
   }: MeetingJoinParams = req.body;
 
-  // Validate required fields
-  if (!bearerToken || !url || !name || !teamId || !timezone || !userId) {
+  const localSimple = config.simpleBot && config.uploaderType === 'local';
+
+  if (!url || !name || !teamId || !userId) {
     return res.status(400).json({
       success: false,
-      error: 'Missing required fields: bearerToken, url, name, teamId, timezone, userId'
+      error: 'Missing required fields: url, name, teamId, userId'
+    });
+  }
+
+  if (!localSimple && (!bearerToken || !timezone)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Missing required fields: bearerToken, timezone'
     });
   }
 
@@ -45,27 +85,24 @@ const joinGoogleMeet = async (req: Request, res: Response) => {
   try {
     // Try to add the job to the store
     const jobResult = await globalJobStore.addJob(async () => {
-      // Initialize disk uploader
-      const entityId = botId ?? eventId;
-      const tempId = `${userId}${entityId}0`; // Using 0 as retry count
-      const tempFileId = encodeFileNameSafebase64(tempId);
-      const namePrefix = getRecordingNamePrefix('google');
+      if (config.simpleBot) {
+        const savedPath = await new GoogleMeetSimpleBot(logger).run({ url, name, userId, teamId });
+        logger.info('Simple bot finished', { savedPath, userId, teamId, botId });
+        return;
+      }
 
-      const uploader: IUploader = await DiskUploader.initialize(
+      await runPlaywrightGoogleBot({
+        logger,
+        correlationId,
+        url,
+        name,
         bearerToken,
         teamId,
         timezone,
         userId,
-        botId ?? '',
-        namePrefix,
-        tempFileId,
-        logger,
-        url,
-      );
-
-      // Create and join the meeting
-      const bot = new GoogleMeetBot(logger, correlationId);
-      await bot.join({ url, name, bearerToken, teamId, timezone, userId, eventId, botId, uploader });
+        eventId,
+        botId,
+      });
     }, logger);
 
     if (!jobResult.accepted) {

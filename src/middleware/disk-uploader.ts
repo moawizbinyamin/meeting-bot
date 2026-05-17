@@ -15,9 +15,9 @@ import { getStorageProvider } from '../uploader/providers/factory';
 import { getTimeString } from '../lib/datetime';
 import { notifyRecordingCompleted, RecordingCompletedPayload } from '../services/notificationService';
 
-console.log(' ----- PWD OR CWD ----- ', process.cwd());
-
 const tempFolder = path.join(process.cwd(), 'dist', '_tempvideo');
+
+const sanitizeFileName = (name: string) => name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '-');
 
 function isNoSuchUploadError(err: any, userId: string, logger: Logger): boolean {
   /**
@@ -489,6 +489,26 @@ class DiskUploader implements IUploader {
     return success;
   }
 
+  private async uploadRecordingToLocalStorage(): Promise<boolean> {
+    const filePath = DiskUploader.getFilePath(this._userId, this._tempFileId, this.fileExtension);
+    const fileName = sanitizeFileName(
+      fileNameTemplate(this._namePrefix, getTimeString(this._timezone, this._logger))
+    );
+    const destDir = path.join(config.localRecordingsDir, this._userId);
+    await fs.promises.mkdir(destDir, { recursive: true });
+    const destPath = path.join(destDir, `${fileName}${this.fileExtension}`);
+
+    await fs.promises.copyFile(filePath, destPath);
+    this.lastUploadedBlobUrl = path.resolve(destPath);
+    this.lastRecordingId = this._tempFileId;
+    this.lastStorageDetails = {
+      provider: 'local',
+      path: this.lastUploadedBlobUrl,
+    };
+    this._logger.info(`Recording saved locally: ${this.lastUploadedBlobUrl}`, this._userId, this._teamId);
+    return true;
+  }
+
   private async uploadRecordingToObjectStorage(): Promise<boolean> {
     const provider = getStorageProvider();
     this._logger.info(`Uploading recording to object storage using provider: ${provider.name}...`);
@@ -636,6 +656,8 @@ class DiskUploader implements IUploader {
       } else if (config.uploaderType === 's3') {
         // Route to selected object storage provider (S3 or Azure) based on configuration
         uploadResult = await this.uploadRecordingToObjectStorage();
+      } else if (config.uploaderType === 'local') {
+        uploadResult = await this.uploadRecordingToLocalStorage();
       } else {
         throw new Error(`Unsupported UPLOADER_TYPE configuration: ${config.uploaderType}`);
       }

@@ -1,16 +1,69 @@
+# Dependencies
 node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+gcp-key
+*.pem
+*.key
+
+# Local recordings and browser session
+recordings/
+.puppeteer-profile/
+debug-videos/
+dist/_tempvideo/
+
+# Playwright / Puppeteer artifacts
 /test-results/
 /playwright-report/
 /blob-report/
 /playwright/.cache/
-dist/
-assets/videos
+.cache/
+
+# Test and coverage
+coverage/
+.nyc_output/
+*.lcov
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# IDE and editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Project assets (generated or local)
+assets/videos/
+assets/screenshots/
+/data/
+
+# Media fixtures (not source)
 *.y4m
 *.wav
+
+# Python (if any tooling)
 __pycache__/
-.env
-gcp-key
-assets/screenshots
-/data
-debug-videos/
+*.pyc
+.venv/
+
+# Misc
 .env.native

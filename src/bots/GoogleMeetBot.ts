@@ -25,6 +25,83 @@ export class GoogleMeetBot extends MeetBotBase {
     this._correlationId = correlationId;
   }
 
+  private async navigateToMeet(url: string): Promise<void> {
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await this.page.goto(url, { waitUntil: 'load', timeout: 60000 });
+        await this.page.bringToFront();
+        await this.page.waitForTimeout(1500);
+
+        const currentUrl = this.page.url();
+        const bodyLen = await this.page.evaluate(() => document.body?.innerText?.trim().length ?? 0);
+        if (currentUrl.includes('meet.google.com') && bodyLen > 20) {
+          this._logger.info('Google Meet page loaded', { currentUrl, bodyLen });
+          return;
+        }
+
+        this._logger.warn('Meet page looks empty, reloading...', { attempt, currentUrl, bodyLen });
+        await this.page.reload({ waitUntil: 'load', timeout: 60000 });
+        await this.page.waitForTimeout(1500);
+        return;
+      } catch (err) {
+        if (attempt >= maxAttempts) throw err;
+        this._logger.warn(`Navigation attempt ${attempt} failed, retrying...`, { err });
+        await this.page.waitForTimeout(2000);
+      }
+    }
+  }
+
+  /** Dismiss Google Meet / Chrome security and "potential risk" dialogs */
+  private async dismissSecurityAndRiskAlerts(): Promise<void> {
+    const buttonLabels = [
+      'Join anyway',
+      'Continue anyway',
+      'Continue to join',
+      'I understand',
+      'Got it',
+      'Dismiss',
+      'OK',
+      'Continue without microphone and camera',
+    ];
+
+    for (const label of buttonLabels) {
+      try {
+        const button = this.page.getByRole('button', { name: new RegExp(`^${label}$`, 'i') }).first();
+        if (await button.isVisible({ timeout: 800 })) {
+          await button.click({ timeout: 3000 });
+          this._logger.info(`Dismissed dialog via "${label}" button`);
+          await this.page.waitForTimeout(400);
+        }
+      } catch {
+        // button not present
+      }
+    }
+
+    try {
+      const bodyText = await this.page.evaluate(() => document.body?.innerText ?? '');
+      const isRiskPage = /may not be secure|automated test software|controlled by automated|can't join this video call/i.test(bodyText);
+      if (isRiskPage) {
+        this._logger.warn('Google security/risk warning detected on page — attempting extra dismiss actions');
+        for (const text of ['Join anyway', 'Continue', 'Try again', 'Reload']) {
+          try {
+            const el = this.page.locator(`button, a, [role="button"]`).filter({ hasText: new RegExp(text, 'i') }).first();
+            if (await el.isVisible({ timeout: 1000 })) {
+              await el.click({ timeout: 3000 });
+              this._logger.info(`Clicked "${text}" on risk warning page`);
+              await this.page.waitForTimeout(500);
+              break;
+            }
+          } catch {
+            // continue
+          }
+        }
+      }
+    } catch (e) {
+      this._logger.info('Risk alert scan skipped', { error: e });
+    }
+  }
+
   async join({ url, name, bearerToken, teamId, timezone, userId, eventId, botId, uploader }: JoinParams): Promise<void> {
     const _state: BotStatus[] = ['processing'];
 
@@ -71,10 +148,8 @@ export class GoogleMeetBot extends MeetBotBase {
     this.page = await createBrowserContext(url, this._correlationId, 'google');
 
     this._logger.info('Navigating to Google Meet URL...');
-    await this.page.goto(url, { waitUntil: 'networkidle' });
-
-    this._logger.info('Waiting for 10 seconds...');
-    await this.page.waitForTimeout(10000);
+    await this.navigateToMeet(url);
+    await this.dismissSecurityAndRiskAlerts();
 
     const dismissDeviceCheck = async () => {
       try {
@@ -95,6 +170,7 @@ export class GoogleMeetBot extends MeetBotBase {
     };
 
     await dismissDeviceCheck();
+    await this.dismissSecurityAndRiskAlerts();
 
     const verifyItIsOnGoogleMeetPage = async (): Promise<'SIGN_IN_PAGE' | 'GOOGLE_MEET_PAGE' | 'UNSUPPORTED_PAGE' | null> => {
       try {
@@ -137,24 +213,20 @@ export class GoogleMeetBot extends MeetBotBase {
     this._logger.info('Waiting for the input field to be visible...');
     await retryActionWithWait(
       'Waiting for the input field',
-      async () => await this.page.waitForSelector('input[type="text"][aria-label="Your name"]', { timeout: 10000 }),
+      async () => await this.page.waitForSelector('input[type="text"][aria-label="Your name"]', { timeout: 15000 }),
       this._logger,
       3,
-      15000,
+      5000,
       async () => {
+        await this.dismissSecurityAndRiskAlerts();
         await uploadDebugImage(await this.page.screenshot({ type: 'png', fullPage: true }), 'text-input-field-wait', userId, this._logger, botId);
       }
     );
-    
-    this._logger.info('Waiting for 10 seconds...');
-    await this.page.waitForTimeout(10000);
 
     this._logger.info('Filling the input field with the name...');
     await this.page.fill('input[type="text"][aria-label="Your name"]', name ? name : 'ScreenApp Notetaker');
+    await this.page.waitForTimeout(500);
 
-    this._logger.info('Waiting for 10 seconds...');
-    await this.page.waitForTimeout(10000);
-    
     await retryActionWithWait(
       'Clicking the "Ask to join" button',
       async () => {

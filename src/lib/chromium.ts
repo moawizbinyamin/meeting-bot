@@ -75,14 +75,19 @@ async function createBrowserContext(url: string, correlationId: string, botType:
     '--no-sandbox',
     '--disable-setuid-sandbox',
     '--disable-web-security',
-    '--use-gl=angle',
-    '--use-angle=swiftshader',
+    '--disable-blink-features=AutomationControlled',
+    '--disable-infobars',
     `--window-size=${size.width},${size.height}`,
     '--auto-accept-this-tab-capture',
     '--enable-features=MediaRecorder',
     '--enable-audio-service-out-of-process',
     '--autoplay-policy=no-user-gesture-required',
   ];
+
+  // SwiftShader/ANGLE often renders a blank window on Windows
+  if (process.platform !== 'win32') {
+    baseBrowserArgs.push('--use-gl=angle', '--use-angle=swiftshader');
+  }
 
   // Fake device args - only for Microsoft Teams
   // Teams needs fake devices to interact with pre-join screen toggles,
@@ -108,27 +113,36 @@ async function createBrowserContext(url: string, correlationId: string, botType:
 
   console.log(`${getCorrelationIdLog(correlationId)} Launching browser for ${botType} bot (fake devices: ${botType === 'microsoft'})`);
 
+  const launchOptions: Parameters<typeof chromium.launch>[0] = {
+    headless: false,
+    args: [
+      ...browserArgs,
+      ...displayArgs,
+    ],
+    ignoreDefaultArgs: ['--enable-automation', '--mute-audio'],
+  };
+  const useSystemChrome = process.env.USE_SYSTEM_CHROME === 'true';
+  if (config.chromeExecutablePath) {
+    launchOptions.executablePath = config.chromeExecutablePath;
+  } else if (useSystemChrome && process.platform === 'win32') {
+    launchOptions.channel = 'chrome';
+  }
+
   const browser = await launchBrowserWithTimeout(
-    async () => await chromium.launch({
-      headless: false,
-      args: [
-        ...browserArgs,
-        ...displayArgs,
-      ],
-      ignoreDefaultArgs: ['--mute-audio'],
-      executablePath: config.chromeExecutablePath,
-    }),
+    async () => await chromium.launch(launchOptions),
     60000,
     correlationId
   );
 
-  const linuxX11UserAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36';
-  
+  const userAgent = process.platform === 'win32'
+    ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+    : 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36';
+
   const context = await browser.newContext({
     permissions: ['camera', 'microphone'],
     viewport: size,
     ignoreHTTPSErrors: true,
-    userAgent: linuxX11UserAgent,
+    userAgent,
     // Record video only in development for debugging
     ...(process.env.NODE_ENV === 'development' && {
       recordVideo: {

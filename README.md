@@ -1,596 +1,278 @@
-# Meeting Bot 🤖
+# Meeting Bot
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=flat&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Node.js](https://img.shields.io/badge/Node.js-43853D?style=flat&logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
+Automated bot that joins Google Meet (and optionally Microsoft Teams / Zoom), records the session, and saves the output locally or to cloud storage.
 
-An open-source automation bot for joining and recording video meetings across multiple platforms including Google Meet, Microsoft Teams, and Zoom. Built with TypeScript, Node.js, and Playwright for reliable browser automation.
+Fork of [screenappai/meeting-bot](https://github.com/screenappai/meeting-bot), configured for **local development** with on-disk recordings. See [Credits](#credits).
 
-## ✨ Features
+## Prerequisites
 
-- **Multi-Platform Support**: Join meetings on Google Meet, Microsoft Teams, and Zoom
-- **Automated Recording**: Capture meeting recordings with configurable duration limits
-- **Single Job Execution**: Ensures only one meeting is processed at a time across the entire system
-- **Dual Integration Options**: RESTful API endpoints and Redis message queue for flexible integration
-- **Asynchronous Processing**: Redis queue support for high-throughput, scalable meeting requests
-- **Docker Support**: Containerized deployment with Docker and Docker Compose
-- **Graceful Shutdown**: Proper cleanup and resource management
-- **Prometheus Metrics**: Built-in monitoring and metrics collection
-- **Stealth Mode**: Advanced browser automation with anti-detection measures
-- **Completion Notifications**: Optional webhook and Redis notifications when a recording is completed
+- **Node.js** 20 or newer
+- **npm** 9+
+- **Google Chrome** (recommended on Windows for the simple bot)
+- **Docker & Docker Compose** (optional, for containerized runs)
+- **ffmpeg** (used by some recording paths; Docker images include it)
 
-## 🚀 Quick Start
+## Quick start (local)
 
-### Prerequisites
-
-- Node.js 20+
-- Docker and Docker Compose (for containerized deployment)
-- Git
-
-### Installation
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/screenappai/meeting-bot.git
-   cd meeting-bot
-   ```
-
-2. **Install dependencies**
-   ```bash
-   npm install
-   ```
-
-3. **Environment Setup**
-   ```bash
-   cp .env.example .env
-   # Edit .env with your configuration
-   ```
-
-4. **Run with Docker (Recommended)**
-   ```bash
-   npm run dev
-   ```
-
-   Or run locally:
-   ```bash
-   npm start
-   ```
-
-The server will start on `http://localhost:3000`
-
-## 📖 Usage
-
-### How Meeting Bot Works
-
-Meeting Bot operates with a single job execution model to ensure reliable meeting processing:
-
-- **Single Job Processing**: Meeting Bot accepts only one job at a time and works until it's completely finished before accepting another job
-- **Automatic Retry**: The bot automatically retries on certain errors such as automation failures or when it takes too long to admit the bot into a meeting
-
-### API Endpoints
-
-
-#### Join a Google Meet
-```bash
-POST /google/join
-Content-Type: application/json
-
-{
-  "bearerToken": "your-auth-token",
-  "url": "https://meet.google.com/abc-defg-hij",
-  "name": "Meeting Notetaker",
-  "teamId": "team123",
-  "timezone": "UTC",
-  "userId": "user123",
-  "botId": "UUID"
-}
-```
-
-#### Join a Microsoft Teams Meeting
-```bash
-POST /microsoft/join
-Content-Type: application/json
-
-{
-  "bearerToken": "your-auth-token",
-  "url": "https://teams.microsoft.com/l/meetup-join/...",
-  "name": "Meeting Notetaker",
-  "teamId": "team123",
-  "timezone": "UTC",
-  "userId": "user123",
-  "botId": "UUID"
-}
-```
-
-#### Join a Zoom Meeting
-```bash
-POST /zoom/join
-Content-Type: application/json
-
-{
-  "bearerToken": "your-auth-token",
-  "url": "https://zoom.us/j/123456789",
-  "name": "Meeting Notetaker",
-  "teamId": "team123",
-  "timezone": "UTC",
-  "userId": "user123",
-  "botId": "UUID"
-}
-```
-
-### Recording Completion Notifications (Optional)
-
-You can configure Meeting Bot to notify external systems when a recording has finished and is ready. Two channels are supported:
-
-- Webhook HTTP POST
-- Redis list push (RPUSH) to a configurable DB and list
-
-Both are disabled by default.
-
-#### Environment Variables
-
-- NOTIFY_WEBHOOK_ENABLED: Enable webhook delivery (default: false)
-- NOTIFY_WEBHOOK_URL: Webhook endpoint URL
-- NOTIFY_WEBHOOK_SECRET: Optional secret to HMAC-SHA256 sign payloads. Signature header: X-Webhook-Signature
-
-- NOTIFY_REDIS_ENABLED: Enable Redis notifications (default: false)
-- NOTIFY_REDIS_URI: Optional Redis URI for notifications; if not set, falls back to REDIS_HOST/REDIS_PORT/etc via redisUri
-- NOTIFY_REDIS_DB: Redis database number to use for notifications (default: 1). Note: By default, DB 1 is used, not DB 0
-- NOTIFY_REDIS_LIST: Redis list key to RPUSH to (default: jobs:meetbot:recordings)
-
-Existing REDIS_* connection envs are used to derive a default redisUri when NOTIFY_REDIS_URI is not specified.
-
-#### Payload Schema
-
-An example JSON payload sent via webhook and pushed to the Redis list:
-
-```
-{
-  "recordingId": "abc123",
-  "meetingLink": "https://your.meeting/provider/link",
-  "status": "completed",
-  "timestamp": "2025-09-08T12:00:00Z",
-  "metadata": {
-    "userId": "user123",
-    "teamId": "team123",
-    "botId": "bot-uuid",
-    "contentType": "video/webm",
-    "uploaderType": "s3",
-    "storage": {
-      "provider": "s3",
-      "bucket": "my-bucket",
-      "key": "meeting-bot/user123/2025-09-08-12-00-00.webm",
-      "region": "eu-central-1",
-      "endpoint": "https://s3.eu-central-1.amazonaws.com",
-      "forcePathStyle": false,
-      "url": "https://my-bucket.s3.eu-central-1.amazonaws.com/meeting-bot/user123/2025-09-08-12-00-00.webm"
-    }
-  },
-  "blobUrl": "https://my-bucket.s3.eu-central-1.amazonaws.com/meeting-bot/user123/2025-09-08-12-00-00.webm"
-}
-```
-
-Notes:
-- The storage URL is provided as blobUrl to be storage-provider agnostic (works for S3, Azure Blob, etc.). It may be omitted if not available.
-- If available from internal APIs (screenapp uploader), a direct file URL is used. For S3-compatible uploads, the URL is constructed based on S3 configuration.
-- If a webhook secret is configured, the request body is signed with HMAC-SHA256 and sent in the X-Webhook-Signature header.
-- The metadata.storage section includes provider-specific path details. For S3-compatible uploads: bucket and key are provided. For the Screenapp uploader, you may see `{ provider: "screenapp", fileId, url, defaultProfile }`.
-
-#### Behavior
-
-- Notifications are triggered only after the recording upload/processing has successfully completed.
-- If both channels are enabled, both will receive the payload.
-- Failures to notify are logged but do not interrupt the main recording flow.
-
-#### Check System Status
-```bash
-GET /isbusy
-```
-
-#### Get Metrics
-```bash
-GET /metrics
-```
-
-
-### Response Format
-
-**Success Response (202 Accepted):**
-```json
-{
-  "success": true,
-  "message": "Meeting join request accepted and processing started",
-  "data": {
-    "userId": "user123",
-    "teamId": "team123",
-    "status": "processing"
-  }
-}
-```
-
-**Busy Response (409 Conflict):**
-```json
-{
-  "success": false,
-  "message": "System is currently busy processing another meeting",
-  "error": "BUSY"
-}
-```
-
-
-### Redis Message Queue (Alternative to REST API)
-
-Meeting Bot also supports adding meeting join requests via Redis message queue, which provides asynchronous processing and better scalability for high-throughput scenarios.
-
-#### Redis Message Structure
-
-```typescript
-interface MeetingJoinRedisParams {
-  url: string;
-  name: string;
-  teamId: string;
-  userId: string;
-  bearerToken: string;
-  timezone: string;
-  botId?: string;
-  eventId?: string;
-  provider: 'google' | 'microsoft' | 'zoom';  // Required for Redis
-}
-```
-
-#### Adding Messages to Redis Queue
-
-**Using RPUSH (Recommended):**
-```bash
-# Connect to Redis and add a message to the queue
-redis-cli RPUSH jobs:meetbot:list '{
-  "url": "https://meet.google.com/abc-defg-hij",
-  "name": "Meeting Notetaker",
-  "teamId": "team123",
-  "timezone": "UTC",
-  "userId": "user123",
-  "botId": "UUID",
-  "provider": "google",
-  "bearerToken": "your-auth-token"
-}'
-```
-
-**Using Redis Client Libraries:**
-
-**Node.js (ioredis):**
-```javascript
-import Redis from 'ioredis';
-
-const redis = new Redis({
-  host: 'localhost',
-  port: 6379,
-  password: 'your-password'
-});
-
-const message = {
-  url: "https://meet.google.com/abc-defg-hij",
-  name: "Meeting Notetaker",
-  teamId: "team123",
-  timezone: "UTC",
-  userId: "user123",
-  botId: "UUID",
-  provider: "google",
-  bearerToken: "your-auth-token"
-};
-
-await redis.rpush('jobs:meetbot:list', JSON.stringify(message));
-```
-
-**Python (redis-py):**
-```python
-import redis
-import json
-
-r = redis.Redis(host='localhost', port=6379, password='your-password')
-
-message = {
-    "url": "https://meet.google.com/abc-defg-hij",
-    "name": "Meeting Notetaker",
-    "teamId": "team123",
-    "timezone": "UTC",
-    "userId": "user123",
-    "botId": "UUID",
-    "provider": "google",
-    "bearerToken": "your-auth-token"
-}
-
-r.rpush('jobs:meetbot:list', json.dumps(message))
-```
-
-#### Queue Processing
-
-- **FIFO Queue**: Messages are processed in First-In-First-Out order
-- **BLPOP Processing**: The bot uses `BLPOP` to consume messages from the queue
-- **Automatic Processing**: Messages are automatically picked up and processed by the Redis consumer service
-- **Single Job Execution**: Only one meeting is processed at a time across the entire system
-
-#### Redis Configuration
-
-The following environment variables configure Redis connectivity:
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `REDIS_HOST` | Redis server hostname | `redis` |
-| `REDIS_PORT` | Redis server port | `6379` |
-| `REDIS_USERNAME` | Redis username (optional) | - |
-| `REDIS_PASSWORD` | Redis password (optional) | - |
-| `REDIS_QUEUE_NAME` | Queue name for meeting jobs | `jobs:meetbot:list` |
-| `REDIS_CONSUMER_ENABLED` | Enable/disable Redis consumer service | `false` |
-
-**Note**: When `REDIS_CONSUMER_ENABLED` is set to `false`, the Redis consumer service will not start, and the application will only support REST API endpoints for meeting requests. Redis message queue functionality will be disabled.
-
-### Recording Upload Configuration
-
-Meeting Bot automatically uploads the meeting recording to object storage when a meeting ends. You can choose between S3-compatible storage and Microsoft Azure Blob Storage at runtime using a configuration flag.
-
-- **AWS S3** - Amazon Web Services Simple Storage Service
-- **GCP Cloud Storage** - Google Cloud Platform S3-compatible storage
-- **MinIO** - Self-hosted S3-compatible object storage
-- **Other S3-compatible services** - Any service that implements the S3 API
-- **Azure Blob Storage** - Native Azure object storage
-
-#### Storage Provider Selection
-
-Select the storage backend without code changes:
+### 1. Install dependencies
 
 ```bash
-# s3 (default) or azure
-STORAGE_PROVIDER=s3
+npm install
 ```
 
-When `STORAGE_PROVIDER` is not set, it defaults to `s3` to preserve backward compatibility.
-
-#### Environment Variables for S3-Compatible Upload Configuration
-
-| Variable | Description | Default | Required |
-|----------|-------------|---------|----------|
-| `S3_ENDPOINT` | S3-compatible service endpoint URL | - | Yes for non-AWS |
-| `S3_ACCESS_KEY_ID` | Access key for bucket authentication | - | Yes |
-| `S3_SECRET_ACCESS_KEY` | Secret key for bucket authentication | - | Yes |
-| `S3_BUCKET_NAME` | Target bucket name for uploads | - | Yes |
-| `S3_REGION` | AWS region (for AWS S3) | - | Yes |
-| `S3_USE_MINIO_COMPATIBILITY` | Enable MinIO compatibility mode | `false` | No |
-
-#### Configuration Examples
-
-**AWS S3:**
-```bash
-S3_ENDPOINT=https://s3.amazonaws.com
-S3_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
-S3_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
-S3_BUCKET_NAME=meeting-recordings
-S3_REGION=us-west-2
-```
-
-**Google Cloud Storage (S3-compatible):**
-```bash
-S3_ENDPOINT=https://storage.googleapis.com
-S3_ACCESS_KEY_ID=your-gcp-access-key
-S3_SECRET_ACCESS_KEY=your-gcp-secret-key
-S3_BUCKET_NAME=meeting-recordings
-S3_REGION=us-west1
-```
-
-**MinIO:**
-```bash
-S3_ENDPOINT=http://localhost:9000
-S3_ACCESS_KEY_ID=minioadmin
-S3_SECRET_ACCESS_KEY=minioadmin
-S3_BUCKET_NAME=meeting-recordings
-S3_REGION=us-west-2
-S3_USE_MINIO_COMPATIBILITY=true
-```
-
-#### Azure Blob Storage Configuration
-
-If you prefer Azure Blob Storage, set `STORAGE_PROVIDER=azure` and configure one of the supported authentication methods below. The bot will preserve the same folder structure and naming used by S3.
-
-Required:
-
-- `AZURE_STORAGE_CONTAINER` — Target container name
-- One of the following auth options:
-  - `AZURE_STORAGE_CONNECTION_STRING`
-  - `AZURE_STORAGE_ACCOUNT` + `AZURE_STORAGE_ACCOUNT_KEY`
-  - `AZURE_STORAGE_ACCOUNT` + `AZURE_STORAGE_SAS_TOKEN` (starts with `?sv=`)
-  - `AZURE_STORAGE_ACCOUNT` + `AZURE_USE_MANAGED_IDENTITY=true` (requires appropriate RBAC on the container)
-
-Optional:
-
-- `AZURE_SIGNED_URL_TTL_SECONDS` — Expiry for generated SAS URLs (default: `3600`)
-- `AZURE_UPLOAD_CONCURRENCY` — Parallelism for uploads (default: `4`)
-- `AZURE_BLOB_PREFIX` — Optional prefix path within the container (defaults to none; the bot already includes a `meeting-bot/...` path in object keys)
-
-Examples
-
-Connection string:
+Install Playwright browsers (only needed if you disable the simple bot and use the Playwright path):
 
 ```bash
-STORAGE_PROVIDER=azure
-AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=example;AccountKey=redacted;EndpointSuffix=core.windows.net
-AZURE_STORAGE_CONTAINER=meeting-recordings
+npx playwright install --with-deps
 ```
 
-Account + Key:
+### 2. Configure environment
 
 ```bash
-STORAGE_PROVIDER=azure
-AZURE_STORAGE_ACCOUNT=example
-AZURE_STORAGE_ACCOUNT_KEY=redacted
-AZURE_STORAGE_CONTAINER=meeting-recordings
+cp .env.example .env
 ```
 
-Managed Identity (AAD):
+Edit `.env`. Minimal local setup:
+
+```env
+SIMPLE_BOT=true
+HEADLESS=true
+GOOGLE_GUEST_MODE=true
+UPLOADER_TYPE=local
+LOCAL_RECORDINGS_DIR=./recordings
+SKIP_BACKEND_STATUS=true
+GOOGLE_PROFILE_DIR=./.puppeteer-profile
+REDIS_CONSUMER_ENABLED=false
+PORT=3000
+```
+
+| Variable | Purpose |
+|----------|---------|
+| `SIMPLE_BOT` | Use the lightweight Puppeteer bot for Google Meet (`true` recommended locally) |
+| `HEADLESS` | Run Chrome without a visible window (`false` to watch the bot) |
+| `GOOGLE_GUEST_MODE` | Join as guest with a display name (`true`) or use a saved Google login (`false`) |
+| `UPLOADER_TYPE=local` | Save recordings under `LOCAL_RECORDINGS_DIR` |
+| `SKIP_BACKEND_STATUS` | Do not call external ScreenApp APIs |
+
+### 3. Google sign-in (optional)
+
+Skip this if `GOOGLE_GUEST_MODE=true`.
 
 ```bash
-STORAGE_PROVIDER=azure
-AZURE_STORAGE_ACCOUNT=example
-AZURE_USE_MANAGED_IDENTITY=true
-AZURE_STORAGE_CONTAINER=meeting-recordings
+npm run google:login
 ```
 
-#### How Upload Works
+Sign in in the browser window, then press Enter in the terminal. The session is stored in `GOOGLE_PROFILE_DIR`.
 
-1. **Automatic Upload**: When a meeting recording completes, the bot automatically uploads the file to the configured object storage (S3-compatible or Azure Blob)
-2. **File Naming**: Recordings are uploaded with descriptive names including meeting details and timestamps
-3. **Error Handling**: If upload fails, the bot will automatically retry upload
-4. **Cleanup**: Local recording files are cleaned up after successful upload
+### 4. Start the server
 
-Notes:
-
-- The default object key layout is: `meeting-bot/{userId}/{fileName}{extension}` (e.g., `meeting-bot/1234/My Meeting - 2025-11-13 14-42.webm`). This same layout is used for both S3 and Azure to ensure parity.
-- When `STORAGE_PROVIDER=azure` is set and Azure environment variables are provided, the upload will go to Azure Blob Storage instead of S3.
-- Signed URL generation for Azure uses SAS tokens with a configurable TTL via `AZURE_SIGNED_URL_TTL_SECONDS`.
-
-## ⚙️ Configuration
-
-### Environment Variables
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `MAX_RECORDING_DURATION_MINUTES` | Maximum recording duration in minutes | `180` |
-| `MEETING_INACTIVITY_MINUTES` | Continuous inactivity duration after which the bot will end meeting recording | `1` |
-| `INACTIVITY_DETECTION_START_DELAY_MINUTES` | Initial grace period at the start of recording before inactivity detection begins | `1` |
-| `PORT` | Server port | `3000` |
-| `NODE_ENV` | Environment mode | `development` |
-| `UPLOADER_FILE_EXTENSION` | Final recording file extension (e.g., .mkv, .webm) | `.webm` |
-| `REDIS_HOST` | Redis server hostname | `redis` |
-| `REDIS_PORT` | Redis server port | `6379` |
-| `REDIS_USERNAME` | Redis username (optional) | - |
-| `REDIS_PASSWORD` | Redis password (optional) | - |
-| `REDIS_QUEUE_NAME` | Queue name for meeting jobs | `jobs:meetbot:list` |
-| `REDIS_CONSUMER_ENABLED` | Enable/disable Redis consumer service | `false` |
-| `S3_ENDPOINT` | S3-compatible service endpoint URL | - |
-| `S3_ACCESS_KEY_ID` | Access key for bucket authentication | - |
-| `S3_SECRET_ACCESS_KEY` | Secret key for bucket authentication | - |
-| `S3_BUCKET_NAME` | Target bucket name for uploads | - |
-| `S3_REGION` | AWS region (for AWS S3) | - |
-| `S3_USE_MINIO_COMPATIBILITY` | Enable MinIO compatibility mode | `false` |
-
-### Docker Configuration
-
-The project includes Docker support with separate configurations for development and production:
-
-- `Dockerfile` - Development build with hot reload
-- `Dockerfile.production` - Optimized production build
-- `docker-compose.yml` - Complete development environment
-
-#### Using Docker Image from GitHub Packages
-
-The project automatically builds and publishes Docker images to GitHub Packages on every push to the main branch.
-
-**Pull the latest image:**
 ```bash
-docker pull ghcr.io/screenappai/meeting-bot:latest
+npm start
 ```
 
-**Run the container:**
+Server: **http://localhost:3000**
+
+Restart the server after changing `.env`.
+
+### 5. Join a meeting
+
+**PowerShell:**
+
+```powershell
+$body = @{
+  url    = "https://meet.google.com/your-meeting-code"
+  name   = "Allure AI"
+  teamId = "team1"
+  userId = "user1"
+  botId  = "bot1"
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method POST -Uri "http://localhost:3000/google/join" `
+  -ContentType "application/json" -Body $body
+```
+
+**curl (Git Bash / WSL / macOS / Linux):**
+
 ```bash
-docker run -d \
-  --name meeting-bot \
-  -p 3000:3000 \
-  -e MAX_RECORDING_DURATION_MINUTES=60 \
-  -e NODE_ENV=production \
-  -e REDIS_CONSUMER_ENABLED=false \
-  -e S3_ENDPOINT= \
-  -e S3_ACCESS_KEY_ID= \
-  -e S3_SECRET_ACCESS_KEY= \
-  -e S3_BUCKET_NAME= \
-  -e S3_REGION= \
-  ghcr.io/screenappai/meeting-bot:latest
+curl -X POST http://localhost:3000/google/join \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://meet.google.com/your-meeting-code",
+    "name": "Allure AI",
+    "teamId": "team1",
+    "userId": "user1",
+    "botId": "bot1"
+  }'
 ```
 
-**Available tags:**
-- `latest` - Latest stable release from main branch
-- `main` - Latest commit from main branch
-- `sha-<commit-hash>` - Specific commit builds
+Recordings are saved to:
 
-## 🏗️ Architecture
-
+```text
+recordings/<userId>/Google Meet - <name> - <timestamp>.mp4
 ```
-src/
-├── app/           # Express application and route handlers
-├── bots/          # Platform-specific bot implementations
-├── connect/       # Redis message broker and consumer services
-├── lib/           # Core libraries and utilities
-├── middleware/    # Express middleware
-├── services/      # Business logic services
-├── tasks/         # Background task implementations
-├── types/         # TypeScript type definitions
-└── util/          # Utility functions
-```
-
-### Key Components
-
-- **AbstractMeetBot**: Base class for all platform bots
-- **JobStore**: Manages single job execution across the system
-- **RecordingTask**: Handles meeting recording functionality
-- **ContextBridgeTask**: Manages browser context and automation
-- **RedisMessageBroker**: Handles Redis queue operations (RPUSH/BLPOP)
-- **RedisConsumerService**: Processes messages from Redis queue asynchronously
-
-## ⚠️ Limitations
-
-### Meeting Join Requirements
-
-Meeting Bot supports joining meetings where users can join with a direct link without requiring authentication. The following scenarios are **not supported**:
-
-- **Sign-in Required**: Meetings that require users to sign in to the platform (Google, Microsoft, Zoom) before joining
-- **Enterprise Authentication**: Meetings that require enterprise SSO or domain-specific authentication
-- **Password Protected**: Meetings that require a password in addition to the meeting link
-- **Waiting Room with Authentication**: Meetings where the waiting room requires user identification or authentication
-
-**Supported Scenarios:**
-- ✅ Public meeting links that allow direct join
-- ✅ Meetings with waiting rooms that don't require authentication
-- ✅ Meetings where the bot can join as a guest/anonymous participant
-
-## 🤝 Contributing
-
-We welcome contributions! Please see our [Contributing Guide](CONTRIBUTING.md) for details on how to:
-
-- Set up your development environment
-- Submit bug reports and feature requests
-- Contribute code changes
-- Follow our coding standards
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🆘 Support
-
-**🎯 Primary Support Channel:**
-- **Discord**: [Join our Discord Community](https://discord.gg/frS8QgUygn) - Our main forum for discussions, support, and real-time collaboration
-
-**📋 Additional Resources:**
-- **Issues**: [GitHub Issues](https://github.com/screenappai/meeting-bot/issues) - For bug reports and feature requests
-- **Documentation**: [Wiki](https://github.com/screenappai/meeting-bot/wiki) - Detailed documentation and guides
-
-## 🙏 Acknowledgments
-
-- Built with [Playwright](https://playwright.dev/) for reliable browser automation
-- Uses [Express.js](https://expressjs.com/) for the web server
-- Containerized with [Docker](https://www.docker.com/)
-
-## 📊 Project Status
-
-- ✅ Google Meet support
-- ✅ Microsoft Teams support  
-- ✅ Zoom support
-- ✅ Recording functionality
-- ✅ Docker deployment
-- ✅ REST API support
-- ✅ Redis message queue support
-- ✅ Recording Upload support - S3-compatible bucket storage (AWS, GCP, MinIO)
-- 🔄 Additional video format support (planned)
-- 🔄 Enhanced platform feature support (planned)
 
 ---
 
-**Note**: This project is for educational and legitimate automation purposes. Please ensure compliance with the terms of service of the platforms you're automating.
+## Commands reference
+
+### Application
+
+| Command | Description |
+|---------|-------------|
+| `npm start` | Start the API server with hot reload (nodemon) |
+| `npm run build` | Compile TypeScript to `dist/` |
+| `npm run lint` | Run ESLint with auto-fix |
+| `npm run google:login` | One-time Google sign-in for saved profile |
+| `npm run update:check` | List outdated packages (`npm outdated`) |
+| `npm run update` | Update packages within ranges in `package.json` |
+| `npm run update:install` | Reinstall from lockfile after editing `package.json` |
+
+### Docker
+
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Build and start via Docker Compose (`docker compose up --build`) |
+| `npm run stop` | Stop Docker Compose services (`docker compose down`) |
+
+### Health and status
+
+| Request | Description |
+|---------|-------------|
+| `GET http://localhost:3000/health` | Health check |
+| `GET http://localhost:3000/isbusy` | `1` if a meeting job is running, else `0` |
+| `GET http://localhost:3000/metrics` | Prometheus metrics |
+
+### API — join meetings
+
+| Endpoint | Platform |
+|----------|----------|
+| `POST /google/join` | Google Meet |
+| `POST /microsoft/join` | Microsoft Teams |
+| `POST /zoom/join` | Zoom |
+
+**Local simple bot** (`SIMPLE_BOT=true`, `UPLOADER_TYPE=local`) — required JSON fields:
+
+- `url`, `name`, `teamId`, `userId`, and either `botId` or `eventId`
+
+**Full / cloud mode** — also requires `bearerToken` and `timezone`.
+
+Successful join returns **202 Accepted**; the bot runs in the background until the recording ends or times out.
+
+---
+
+## Updating packages
+
+### Check for outdated dependencies
+
+```bash
+npm outdated
+```
+
+### Update within semver ranges (package.json `^` / `~`)
+
+```bash
+npm update
+```
+
+### Update a single package to latest
+
+```bash
+npm install <package-name>@latest
+```
+
+Examples:
+
+```bash
+npm install puppeteer@latest
+npm install express@latest
+npm install typescript@latest --save-dev
+```
+
+### Update all dependencies to latest (major bumps possible)
+
+Using [npm-check-updates](https://www.npmjs.com/package/npm-check-updates):
+
+```bash
+npx npm-check-updates
+npx npm-check-updates -u
+npm install
+```
+
+### Security audit
+
+```bash
+npm audit
+npm audit fix
+```
+
+For breaking security fixes that require major upgrades:
+
+```bash
+npm audit fix --force
+```
+
+Review changes and re-test after any bulk update:
+
+```bash
+npm run build
+npm start
+```
+
+### Reinstall from scratch
+
+```bash
+rm -rf node_modules package-lock.json
+npm install
+```
+
+On Windows PowerShell:
+
+```powershell
+Remove-Item -Recurse -Force node_modules, package-lock.json
+npm install
+```
+
+---
+
+## Configuration
+
+Copy `.env.example` for all options. Common settings:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PORT` | `3000` | HTTP port |
+| `MAX_RECORDING_DURATION_MINUTES` | `180` | Max recording length |
+| `JOIN_WAIT_TIME_MINUTES` | `10` | Lobby / admit wait timeout |
+| `CHROME_PATH` | (auto) | Path to Chrome executable if not on PATH |
+| `LOCAL_RECORDINGS_DIR` | `./recordings` | Output folder for local uploads |
+
+---
+
+## Troubleshooting
+
+| Issue | What to try |
+|-------|-------------|
+| Port 3000 in use | Stop the other process or set `PORT=3001` in `.env` |
+| Guest name field missing | Set `GOOGLE_GUEST_MODE=true`, or use `npm run google:login` with `GOOGLE_GUEST_MODE=false` |
+| Config changes ignored | Restart `npm start` after editing `.env` |
+| Empty recording file | Ensure filenames are sanitized (Windows `:` in timestamps); use latest code |
+| Bot stuck at lobby | Increase `JOIN_WAIT_TIME_MINUTES`; admit the bot in Meet |
+| `HEADLESS` has no effect | Restart server; set `HEADLESS=false` to debug visually |
+
+---
+
+## Credits
+
+This project is a fork and local-dev extension of **[screenappai/meeting-bot](https://github.com/screenappai/meeting-bot)**.
+
+- **Original authors:** [ScreenApp](https://screenapp.io) / [screenappai](https://github.com/screenappai)
+- **Upstream repository:** https://github.com/screenappai/meeting-bot
+- **License:** MIT (see [LICENSE](LICENSE) — Copyright (c) 2025 ScreenApp.io)
+
+Local changes in this fork (simple Puppeteer bot, local disk recordings, guest mode, and related configuration) are maintained in [moawizbinyamin/meeting-bot](https://github.com/moawizbinyamin/meeting-bot).
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE). Copyright (c) 2025 ScreenApp.io. See [Credits](#credits) for upstream attribution.

@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import path from 'path';
 import { UploaderType } from './types';
 dotenv.config();
 
@@ -17,12 +18,10 @@ export const NODE_ENV: Environment = ENVIRONMENTS.includes(
   ? (process.env.NODE_ENV as Environment)
   : 'staging';
 
-console.log('NODE_ENV', process.env.NODE_ENV);
-
-const requiredSettings = [
-  'GCP_DEFAULT_REGION',
-  'GCP_MISC_BUCKET',
-];
+const isLocalMode = process.env.UPLOADER_TYPE === 'local';
+const requiredSettings = isLocalMode
+  ? []
+  : ['GCP_DEFAULT_REGION', 'GCP_MISC_BUCKET'];
 const missingSettings = requiredSettings.filter((s) => !process.env[s]);
 if (missingSettings.length > 0) {
   missingSettings.forEach((ms) =>
@@ -56,7 +55,12 @@ export default {
   maxRecordingDuration: process.env.MAX_RECORDING_DURATION_MINUTES ?
     Number(process.env.MAX_RECORDING_DURATION_MINUTES) :
     180, // There's an upper limit on meeting duration 3 hours
-  chromeExecutablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', // We use Google Chrome with Playwright for recording
+  chromeExecutablePath: process.env.CHROME_PATH
+    || (process.platform === 'win32' ? undefined : '/usr/bin/google-chrome'),
+  localRecordingsDir: process.env.LOCAL_RECORDINGS_DIR || path.join(process.cwd(), 'recordings'),
+  googleProfileDir: process.env.GOOGLE_PROFILE_DIR || '.puppeteer-profile',
+  /** When true, skip saved Google login and show guest name field (uses temp profile) */
+  googleGuestMode: process.env.GOOGLE_GUEST_MODE === 'true',
   inactivityLimit: process.env.MEETING_INACTIVITY_MINUTES ? Number(process.env.MEETING_INACTIVITY_MINUTES) : 1,
   activateInactivityDetectionAfter: process.env.INACTIVITY_DETECTION_START_DELAY_MINUTES ? Number(process.env.INACTIVITY_DETECTION_START_DELAY_MINUTES) :  1,
   serviceKey: process.env.SCREENAPP_BACKEND_SERVICE_API_KEY,
@@ -106,4 +110,7 @@ export default {
     uploadConcurrency: process.env.AZURE_UPLOAD_CONCURRENCY ? Number(process.env.AZURE_UPLOAD_CONCURRENCY) : 4,
   },
   uploaderType: process.env.UPLOADER_TYPE ? (process.env.UPLOADER_TYPE as UploaderType) : 's3' as UploaderType,
+  simpleBot: process.env.SIMPLE_BOT !== 'false',
+  headless: process.env.HEADLESS !== 'false',
+  skipBackendStatus: isLocalMode || process.env.SKIP_BACKEND_STATUS === 'true',
 };
